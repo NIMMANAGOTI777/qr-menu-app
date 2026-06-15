@@ -10,10 +10,11 @@ export default function CustomerProfile() {
   const router = useRouter();
 
   const handleLogout = () => {
-    // Clear stored local storage values for simulation refresh
-    localStorage.removeItem(`cart_${restaurantSlug}`);
-    localStorage.removeItem(`table_${restaurantSlug}`);
-    localStorage.removeItem(`qr_orders`);
+    try {
+      localStorage.removeItem(`cart_${restaurantSlug}`);
+      localStorage.removeItem(`table_${restaurantSlug}`);
+      localStorage.removeItem(`qr_orders`);
+    } catch (e) {}
     window.location.reload();
   };
 

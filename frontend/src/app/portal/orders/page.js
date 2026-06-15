@@ -26,17 +26,22 @@ export default function PortalOrders() {
 
   // Filtering logic
   const filteredOrders = orders.filter(o => {
-    const matchesStatus = statusFilter === 'all' || o.status === statusFilter;
+    const statusUpper = String(o.status).toUpperCase();
+    const matchesStatus = statusFilter === 'all' || statusUpper === statusFilter;
     const matchesTable = tableFilter === 'all' || o.tableNo === tableFilter;
     return matchesStatus && matchesTable;
   });
 
   const getStatusColor = (status) => {
-    switch (status) {
-      case 'Pending': return 'bg-amber-500/10 text-amber-500 border border-amber-500/20';
-      case 'Processing': return 'bg-orange-500/10 text-orange-500 border border-orange-500/20';
-      case 'Ready': return 'bg-sky-500/10 text-sky-500 border border-sky-500/20';
-      case 'Completed': return 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20';
+    const upper = String(status).toUpperCase();
+    switch (upper) {
+      case 'PENDING': return 'bg-amber-500/10 text-amber-500 border border-amber-500/20';
+      case 'ACCEPTED': return 'bg-violet-500/10 text-violet-400 border border-violet-500/20';
+      case 'PREPARING':
+      case 'PROCESSING': return 'bg-orange-500/10 text-orange-500 border border-orange-500/20';
+      case 'READY': return 'bg-sky-500/10 text-sky-500 border border-sky-500/20';
+      case 'SERVED':
+      case 'COMPLETED': return 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20';
       default: return 'bg-slate-900 text-slate-400';
     }
   };
@@ -54,7 +59,7 @@ export default function PortalOrders() {
         <div className="space-y-1.5 shrink-0">
           <label className="text-[9px] text-slate-500 font-bold uppercase tracking-wider block">Filter Status</label>
           <div className="flex items-center gap-1.5">
-            {['all', 'Pending', 'Processing', 'Ready', 'Completed'].map((st) => (
+            {['all', 'PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'SERVED'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -89,81 +94,92 @@ export default function PortalOrders() {
             <p className="text-sm font-semibold">No orders matching the filter.</p>
           </div>
         ) : (
-          filteredOrders.map((order) => (
-            <div 
-              key={order.id} 
-              className="bg-slate-900 border border-slate-850 rounded-2xl p-5 flex flex-col justify-between space-y-4 hover:border-slate-750 transition-colors shadow-md"
-            >
-              {/* Order Header */}
-              <div className="flex justify-between items-start">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-black text-slate-400 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded">
-                      {order.id}
-                    </span>
-                    <span className="text-xs font-bold text-slate-200 flex items-center gap-1">
-                      <Table className="w-3.5 h-3.5 text-slate-500" /> {order.tableNo}
+          filteredOrders.map((order) => {
+            const statusUpper = String(order.status).toUpperCase();
+            return (
+              <div 
+                key={order.id} 
+                className="bg-slate-900 border border-slate-855 rounded-2xl p-5 flex flex-col justify-between space-y-4 hover:border-slate-750 transition-colors shadow-md"
+              >
+                {/* Order Header */}
+                <div className="flex justify-between items-start">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-black text-slate-400 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded">
+                        {order.orderNumber ? `#${order.orderNumber}` : order.id.slice(0, 5)}
+                      </span>
+                      <span className="text-xs font-bold text-slate-200 flex items-center gap-1">
+                        <Table className="w-3.5 h-3.5 text-slate-500" /> {order.tableNo}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-500 block">
+                      {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
-                  <span className="text-[10px] text-slate-500 block">
-                    {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${getStatusColor(order.status)}`}>
+                    {order.status}
                   </span>
                 </div>
-                
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${getStatusColor(order.status)}`}>
-                  {order.status}
-                </span>
-              </div>
 
-              {/* Items List */}
-              <div className="bg-slate-950/40 border border-slate-800/80 p-3.5 rounded-xl space-y-1.5">
-                {order.items.map((it, idx) => (
-                  <div key={idx} className="flex justify-between text-xs font-medium">
-                    <span className="text-slate-350">{it.quantity}x {it.name}</span>
-                    <span className="text-slate-400">${(it.price * it.quantity).toFixed(2)}</span>
+                {/* Items List */}
+                <div className="bg-slate-950/40 border border-slate-800/80 p-3.5 rounded-xl space-y-1.5">
+                  {order.items.map((it, idx) => (
+                    <div key={idx} className="flex justify-between text-xs font-medium">
+                      <span className="text-slate-350">{it.quantity}x {it.name}</span>
+                      <span className="text-slate-400">${(it.price * it.quantity).toFixed(2)}</span>
+                    </div>
+                  ))}
+                  <div className="w-full h-px bg-slate-800 my-1" />
+                  <div className="flex justify-between text-xs font-black text-slate-200">
+                    <span>Total Due</span>
+                    <span className="text-amber-500">${order.total.toFixed(2)}</span>
                   </div>
-                ))}
-                <div className="w-full h-px bg-slate-800 my-1" />
-                <div className="flex justify-between text-xs font-black text-slate-200">
-                  <span>Total Due</span>
-                  <span className="text-amber-500">${order.total.toFixed(2)}</span>
+                </div>
+
+                {/* Quick Operation Actions */}
+                <div className="pt-2 border-t border-slate-800/60 flex items-center justify-end gap-2 w-full text-center">
+                  {statusUpper === 'PENDING' && (
+                    <button
+                      onClick={() => handleUpdateStatus(order.id, 'ACCEPTED')}
+                      className="w-full py-2 bg-violet-600 hover:bg-violet-750 text-white font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
+                    >
+                      Accept Order <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {statusUpper === 'ACCEPTED' && (
+                    <button
+                      onClick={() => handleUpdateStatus(order.id, 'PREPARING')}
+                      className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
+                    >
+                      Start Cooking <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {statusUpper === 'PREPARING' && (
+                    <button
+                      onClick={() => handleUpdateStatus(order.id, 'READY')}
+                      className="w-full py-2 bg-sky-500 hover:bg-sky-600 text-slate-950 font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
+                    >
+                      Ready for Pickup <CheckCircle2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {statusUpper === 'READY' && (
+                    <button
+                      onClick={() => handleUpdateStatus(order.id, 'SERVED')}
+                      className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
+                    >
+                      Complete & Serve <CheckCircle2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {statusUpper === 'SERVED' && (
+                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+                      Order Served & Billed
+                    </span>
+                  )}
                 </div>
               </div>
-
-              {/* Quick Operation Actions */}
-              <div className="pt-2 border-t border-slate-800/60 flex items-center justify-end gap-2">
-                {order.status === 'Pending' && (
-                  <button
-                    onClick={() => handleUpdateStatus(order.id, 'Processing')}
-                    className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
-                  >
-                    Start Cooking <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {order.status === 'Processing' && (
-                  <button
-                    onClick={() => handleUpdateStatus(order.id, 'Ready')}
-                    className="w-full py-2 bg-sky-500 hover:bg-sky-600 text-slate-950 font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
-                  >
-                    Ready for Pickup <CheckCircle2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {order.status === 'Ready' && (
-                  <button
-                    onClick={() => handleUpdateStatus(order.id, 'Completed')}
-                    className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-[10px] uppercase tracking-wider rounded-lg flex items-center justify-center gap-1"
-                  >
-                    Complete & Serve <CheckCircle2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {order.status === 'Completed' && (
-                  <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                    Order Served & Billed
-                  </span>
-                )}
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

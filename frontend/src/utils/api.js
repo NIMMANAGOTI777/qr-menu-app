@@ -5,7 +5,7 @@ const BACKEND_URL = 'http://localhost:5001';
 // Helper to check if backend is online
 async function checkBackend() {
   try {
-    const res = await fetch(`${BACKEND_URL}/api/admin/plans`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`${BACKEND_URL}/api/health`, { signal: AbortSignal.timeout(1500) });
     return res.ok;
   } catch (e) {
     return false;
@@ -184,23 +184,81 @@ const localState = {
 // Client Storage Sync
 function getLocal(key) {
   if (typeof window === 'undefined') return localState[key];
-  const stored = localStorage.getItem(`qr_${key}`);
-  if (!stored) {
-    localStorage.setItem(`qr_${key}`, JSON.stringify(localState[key]));
+  try {
+    const stored = localStorage.getItem(`qr_${key}`);
+    if (!stored) {
+      try {
+        localStorage.setItem(`qr_${key}`, JSON.stringify(localState[key]));
+      } catch (e) {}
+      return localState[key];
+    }
+    return JSON.parse(stored);
+  } catch (e) {
+    console.warn("Storage blocked, falling back to mock state:", e);
     return localState[key];
   }
-  return JSON.parse(stored);
 }
 
 function setLocal(key, value) {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(`qr_${key}`, JSON.stringify(value));
+  try {
+    localStorage.setItem(`qr_${key}`, JSON.stringify(value));
+  } catch (e) {
+    console.warn("Failed to write to local storage:", e);
+  }
+}
+
+// Helper to get headers for portal operations
+function getPortalHeaders(restaurantId) {
+  const headers = {
+    'Content-Type': 'application/json'
+  };
+  
+  let tenantId = restaurantId;
+  if (typeof window !== 'undefined') {
+    if (!tenantId) {
+      tenantId = localStorage.getItem('portal_restaurant_id') || 'qr-cafe';
+    } else {
+      localStorage.setItem('portal_restaurant_id', tenantId);
+    }
+    
+    const token = localStorage.getItem('portal_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+  
+  if (tenantId) {
+    headers['x-tenant-id'] = tenantId;
+  }
+  
+  return headers;
 }
 
 // Main API Export
 export const api = {
   getBackendUrl() {
     return BACKEND_URL;
+  },
+
+  async loginPortal() {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'alex@qrcafe.com', password: 'password123' })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('portal_token', data.accessToken);
+        }
+        return data.accessToken;
+      }
+    } catch (e) {
+      console.error("Auto login failed:", e);
+    }
+    return null;
   },
 
   // 1. Customer API
@@ -225,12 +283,35 @@ export const api = {
     const isOnline = await checkBackend();
     if (isOnline) {
       try {
+        const cleanTableNo = tableNo.toLowerCase().startsWith('table ') ? tableNo.slice(6).trim() : tableNo;
         const res = await fetch(`${BACKEND_URL}/api/customer/orders`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ restaurantId, tableNo, items })
+          headers: { 
+            'Content-Type': 'application/json',
+            'x-tenant-id': restaurantId,
+            'x-table-number': cleanTableNo
+          },
+          body: JSON.stringify({ items })
         });
-        if (res.ok) return await res.json();
+        if (res.ok) {
+          const o = await res.json();
+          return {
+            id: o.id,
+            orderNumber: o.orderNumber,
+            tableNo: o.table?.tableNumber || `Table ${o.tableId}`,
+            status: o.status,
+            items: o.items.map(it => ({
+              id: it.id,
+              name: it.menuItem?.name || 'Unknown Item',
+              quantity: it.quantity,
+              price: it.price
+            })),
+            subtotal: o.subtotal,
+            tax: o.tax,
+            total: o.total,
+            createdAt: o.createdAt
+          };
+        }
       } catch (e) {}
     }
 
@@ -259,7 +340,7 @@ export const api = {
       subtotal: parseFloat(subtotal.toFixed(2)),
       tax,
       total,
-      status: "Pending",
+      status: "PENDING",
       createdAt: new Date().toISOString()
     };
 
@@ -282,7 +363,25 @@ export const api = {
     if (isOnline) {
       try {
         const res = await fetch(`${BACKEND_URL}/api/customer/orders/${orderId}`);
-        if (res.ok) return await res.json();
+        if (res.ok) {
+          const o = await res.json();
+          return {
+            id: o.id,
+            orderNumber: o.orderNumber,
+            tableNo: o.table?.tableNumber || `Table ${o.tableId}`,
+            status: o.status,
+            items: o.items.map(it => ({
+              id: it.id,
+              name: it.menuItem?.name || 'Unknown Item',
+              quantity: it.quantity,
+              price: it.price
+            })),
+            subtotal: o.subtotal,
+            tax: o.tax,
+            total: o.total,
+            createdAt: o.createdAt
+          };
+        }
       } catch (e) {}
     }
 
@@ -296,7 +395,9 @@ export const api = {
     const isOnline = await checkBackend();
     if (isOnline) {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/portal/dashboard?restaurantId=${restaurantId}`);
+        const res = await fetch(`${BACKEND_URL}/api/portal/dashboard?restaurantId=${restaurantId}`, {
+          headers: getPortalHeaders(restaurantId)
+        });
         if (res.ok) return await res.json();
       } catch (e) {}
     }
@@ -307,16 +408,16 @@ export const api = {
     const todayOrders = orders.filter(o => o.createdAt.startsWith(todayStr) || o.createdAt.startsWith("2026-06-12"));
     
     const revenueToday = todayOrders
-      .filter(o => o.status === "Completed")
+      .filter(o => o.status === "SERVED" || o.status === "Completed")
       .reduce((acc, curr) => acc + curr.total, 0);
 
-    const pendingCount = orders.filter(o => o.status === "Pending" || o.status === "Processing").length;
+    const pendingCount = orders.filter(o => o.status === "PENDING" || o.status === "ACCEPTED" || o.status === "PREPARING" || o.status === "Pending" || o.status === "Processing").length;
     
     return {
       revenueToday: parseFloat(revenueToday.toFixed(2)),
       ordersTodayCount: todayOrders.length,
       pendingOrdersCount: pendingCount,
-      completedOrdersCount: orders.filter(o => o.status === "Completed").length,
+      completedOrdersCount: orders.filter(o => o.status === "SERVED" || o.status === "Completed").length,
       customerCountToday: todayOrders.length + 5,
       topSellingItems: [
         { name: "Black Truffle Burger", quantity: 12 },
@@ -330,8 +431,28 @@ export const api = {
     const isOnline = await checkBackend();
     if (isOnline) {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/portal/orders?restaurantId=${restaurantId}`);
-        if (res.ok) return await res.json();
+        const res = await fetch(`${BACKEND_URL}/api/portal/orders?restaurantId=${restaurantId}`, {
+          headers: getPortalHeaders(restaurantId)
+        });
+        if (res.ok) {
+          const rawOrders = await res.json();
+          return rawOrders.map(o => ({
+            id: o.id,
+            orderNumber: o.orderNumber,
+            tableNo: o.table?.tableNumber || `Table ${o.tableId}`,
+            status: o.status,
+            items: o.items.map(it => ({
+              id: it.id,
+              name: it.menuItem?.name || 'Unknown Item',
+              quantity: it.quantity,
+              price: it.price
+            })),
+            subtotal: o.subtotal,
+            tax: o.tax,
+            total: o.total,
+            createdAt: o.createdAt
+          }));
+        }
       } catch (e) {}
     }
 
@@ -345,10 +466,28 @@ export const api = {
       try {
         const res = await fetch(`${BACKEND_URL}/api/portal/orders/${orderId}/status`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getPortalHeaders(),
           body: JSON.stringify({ status })
         });
-        if (res.ok) return await res.json();
+        if (res.ok) {
+          const o = await res.json();
+          return {
+            id: o.id,
+            orderNumber: o.orderNumber,
+            tableNo: o.table?.tableNumber || `Table ${o.tableId}`,
+            status: o.status,
+            items: o.items.map(it => ({
+              id: it.id,
+              name: it.menuItem?.name || 'Unknown Item',
+              quantity: it.quantity,
+              price: it.price
+            })),
+            subtotal: o.subtotal,
+            tax: o.tax,
+            total: o.total,
+            createdAt: o.createdAt
+          };
+        }
       } catch (e) {}
     }
 
@@ -366,7 +505,9 @@ export const api = {
     const isOnline = await checkBackend();
     if (isOnline) {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/portal/menu?restaurantId=${restaurantId}`);
+        const res = await fetch(`${BACKEND_URL}/api/portal/menu?restaurantId=${restaurantId}`, {
+          headers: getPortalHeaders(restaurantId)
+        });
         if (res.ok) return await res.json();
       } catch (e) {}
     }
@@ -388,7 +529,7 @@ export const api = {
         const method = itemData.id ? 'PUT' : 'POST';
         const res = await fetch(url, {
           method,
-          headers: { 'Content-Type': 'application/json' },
+          headers: getPortalHeaders(restaurantId),
           body: JSON.stringify({ ...itemData, restaurantId })
         });
         if (res.ok) return await res.json();
@@ -422,7 +563,8 @@ export const api = {
     if (isOnline) {
       try {
         const res = await fetch(`${BACKEND_URL}/api/portal/menu/items/${itemId}`, {
-          method: 'DELETE'
+          method: 'DELETE',
+          headers: getPortalHeaders()
         });
         if (res.ok) return await res.json();
       } catch (e) {}
@@ -439,7 +581,9 @@ export const api = {
     const isOnline = await checkBackend();
     if (isOnline) {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/portal/staff?restaurantId=${restaurantId}`);
+        const res = await fetch(`${BACKEND_URL}/api/portal/staff?restaurantId=${restaurantId}`, {
+          headers: getPortalHeaders(restaurantId)
+        });
         if (res.ok) return await res.json();
       } catch (e) {}
     }
@@ -454,7 +598,7 @@ export const api = {
       try {
         const res = await fetch(`${BACKEND_URL}/api/portal/staff`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getPortalHeaders(restaurantId),
           body: JSON.stringify({ ...staffData, restaurantId })
         });
         if (res.ok) return await res.json();
@@ -477,7 +621,9 @@ export const api = {
     const isOnline = await checkBackend();
     if (isOnline) {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/portal/qr?restaurantId=${restaurantId}`);
+        const res = await fetch(`${BACKEND_URL}/api/portal/qr?restaurantId=${restaurantId}`, {
+          headers: getPortalHeaders(restaurantId)
+        });
         if (res.ok) return await res.json();
       } catch (e) {}
     }
@@ -492,7 +638,7 @@ export const api = {
       try {
         const res = await fetch(`${BACKEND_URL}/api/portal/qr`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getPortalHeaders(restaurantId),
           body: JSON.stringify({ restaurantId, tableNo })
         });
         if (res.ok) return await res.json();

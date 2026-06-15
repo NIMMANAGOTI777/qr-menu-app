@@ -17,8 +17,11 @@ export default function KitchenScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  // Filter only orders that are in preparation states (Pending & Processing)
-  const kitchenOrders = orders.filter(o => o.status === 'Pending' || o.status === 'Processing');
+  // Filter only orders that are in kitchen queue (PENDING, ACCEPTED, PREPARING, READY)
+  const kitchenOrders = orders.filter(o => {
+    const status = String(o.status).toUpperCase();
+    return status === 'PENDING' || status === 'ACCEPTED' || status === 'PREPARING' || status === 'READY';
+  });
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
@@ -40,7 +43,8 @@ export default function KitchenScreen() {
   const formatElapsed = (seconds) => {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
-    return `${m}m ${s}s`;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(m)}:${pad(s)}`;
   };
 
   // Alert level styling based on elapsed cooking time
@@ -86,6 +90,7 @@ export default function KitchenScreen() {
           kitchenOrders.map((order) => {
             const elapsed = getElapsedSeconds(order.createdAt);
             const isLate = elapsed > 600;
+            const statusUpper = String(order.status).toUpperCase();
             return (
               <div 
                 key={order.id} 
@@ -94,7 +99,8 @@ export default function KitchenScreen() {
                 {/* Card Header */}
                 <div className="bg-slate-950 p-4 border-b border-slate-900 flex justify-between items-center">
                   <div className="space-y-0.5">
-                    <span className="text-xs font-black text-white">{order.tableNo}</span>
+                    <h3 className="text-sm font-black text-white">Order #{order.orderNumber || order.id.slice(0, 5)}</h3>
+                    <span className="text-xs text-amber-500 font-bold block">{order.tableNo}</span>
                     <span className="text-[9px] text-slate-500 block">ID: {order.id}</span>
                   </div>
                   <div className={`px-2.5 py-1 rounded text-[10px] font-black font-mono flex items-center gap-1 ${getTimerStyle(elapsed)}`}>
@@ -114,19 +120,36 @@ export default function KitchenScreen() {
 
                 {/* Card Footer Actions */}
                 <div className="p-4 bg-slate-950/60 border-t border-slate-900 flex gap-2">
-                  {order.status === 'Pending' ? (
+                  {statusUpper === 'PENDING' && (
                     <button
-                      onClick={() => handleUpdateStatus(order.id, 'Processing')}
+                      onClick={() => handleUpdateStatus(order.id, 'ACCEPTED')}
+                      className="w-full py-2.5 bg-violet-600 hover:bg-violet-750 text-white font-black text-[11px] uppercase tracking-wider rounded-xl flex items-center justify-center gap-1.5"
+                    >
+                      Accept
+                    </button>
+                  )}
+                  {statusUpper === 'ACCEPTED' && (
+                    <button
+                      onClick={() => handleUpdateStatus(order.id, 'PREPARING')}
                       className="w-full py-2.5 bg-orange-500 hover:bg-orange-600 text-slate-950 font-black text-[11px] uppercase tracking-wider rounded-xl flex items-center justify-center gap-1.5"
                     >
-                      <Flame className="w-4 h-4 fill-slate-950" /> Start Cooking
+                      <Flame className="w-4 h-4 fill-slate-950" /> Preparing
                     </button>
-                  ) : (
+                  )}
+                  {statusUpper === 'PREPARING' && (
                     <button
-                      onClick={() => handleUpdateStatus(order.id, 'Ready')}
+                      onClick={() => handleUpdateStatus(order.id, 'READY')}
                       className="w-full py-2.5 bg-sky-500 hover:bg-sky-600 text-slate-950 font-black text-[11px] uppercase tracking-wider rounded-xl flex items-center justify-center gap-1.5"
                     >
-                      <CheckCircle className="w-4 h-4 fill-slate-950" /> Food is Ready
+                      <CheckCircle className="w-4 h-4 fill-slate-950" /> Ready
+                    </button>
+                  )}
+                  {statusUpper === 'READY' && (
+                    <button
+                      onClick={() => handleUpdateStatus(order.id, 'SERVED')}
+                      className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-[11px] uppercase tracking-wider rounded-xl flex items-center justify-center gap-1.5"
+                    >
+                      <CheckCircle className="w-4 h-4 fill-slate-950" /> Served
                     </button>
                   )}
                 </div>

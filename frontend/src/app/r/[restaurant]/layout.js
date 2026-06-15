@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Home, Search, ShoppingBag, ClipboardList, User } from 'lucide-react';
@@ -15,7 +15,8 @@ export function useApp() {
 export default function CustomerLayout({ children, params }) {
   const router = useRouter();
   const pathname = usePathname();
-  const restaurantSlug = params.restaurant || 'qr-cafe';
+  const unwrappedParams = use(params);
+  const restaurantSlug = unwrappedParams.restaurant || 'qr-cafe';
 
   const [restaurant, setRestaurant] = useState(null);
   const [categories, setCategories] = useState([]);
@@ -38,14 +39,29 @@ export default function CustomerLayout({ children, params }) {
         
         // Load cart from localStorage
         if (typeof window !== 'undefined') {
-          const savedCart = localStorage.getItem(`cart_${restaurantSlug}`);
-          if (savedCart) setCart(JSON.parse(savedCart));
+          try {
+            const savedCart = localStorage.getItem(`cart_${restaurantSlug}`);
+            if (savedCart) setCart(JSON.parse(savedCart));
+          } catch (e) {}
           
-          const savedTable = localStorage.getItem(`table_${restaurantSlug}`);
-          if (savedTable) setTableNo(savedTable);
+          // Parse query parameter t
+          const searchParams = new URLSearchParams(window.location.search);
+          const tParam = searchParams.get('t');
+          if (tParam) {
+            const tableLabel = `Table ${tParam}`;
+            setTableNo(tableLabel);
+            localStorage.setItem(`table_${restaurantSlug}`, tableLabel);
+          } else {
+            try {
+              const savedTable = localStorage.getItem(`table_${restaurantSlug}`);
+              if (savedTable) setTableNo(savedTable);
+            } catch (e) {}
+          }
 
-          const storedOrders = localStorage.getItem(`qr_orders`);
-          if (storedOrders) setOrders(JSON.parse(storedOrders));
+          try {
+            const storedOrders = localStorage.getItem(`qr_orders`);
+            if (storedOrders) setOrders(JSON.parse(storedOrders));
+          } catch (e) {}
         }
       } catch (e) {
         console.error(e);
@@ -59,7 +75,9 @@ export default function CustomerLayout({ children, params }) {
   // Save cart to local storage
   const saveCart = (newCart) => {
     setCart(newCart);
-    localStorage.setItem(`cart_${restaurantSlug}`, JSON.stringify(newCart));
+    try {
+      localStorage.setItem(`cart_${restaurantSlug}`, JSON.stringify(newCart));
+    } catch (e) {}
   };
 
   const addToCart = (item) => {
@@ -86,13 +104,17 @@ export default function CustomerLayout({ children, params }) {
 
   const updateTable = (table) => {
     setTableNo(table);
-    localStorage.setItem(`table_${restaurantSlug}`, table);
+    try {
+      localStorage.setItem(`table_${restaurantSlug}`, table);
+    } catch (e) {}
   };
 
   const addOrder = (order) => {
     const updated = [order, ...orders];
     setOrders(updated);
-    localStorage.setItem(`qr_orders`, JSON.stringify(updated));
+    try {
+      localStorage.setItem(`qr_orders`, JSON.stringify(updated));
+    } catch (e) {}
   };
 
   // Bottom Navigation links
@@ -132,8 +154,42 @@ export default function CustomerLayout({ children, params }) {
       restaurantSlug
     }}>
       <div className="w-full bg-slate-900 min-h-screen flex justify-center">
+        {/* Dynamic style override for tenant branding */}
+        {restaurant?.primaryColor && (
+          <style dangerouslySetInnerHTML={{__html: `
+            :root {
+              --primary-color: ${restaurant.primaryColor};
+            }
+            .text-amber-500 {
+              color: ${restaurant.primaryColor} !important;
+            }
+            .bg-amber-500 {
+              background-color: ${restaurant.primaryColor} !important;
+            }
+            .border-amber-500 {
+              border-color: ${restaurant.primaryColor} !important;
+            }
+            .bg-amber-500\\/10 {
+              background-color: ${restaurant.primaryColor}1a !important;
+            }
+            .bg-amber-500\\/20 {
+              background-color: ${restaurant.primaryColor}33 !important;
+            }
+          `}} />
+        )}
         {/* Mobile Viewport Container */}
         <div className="w-full max-w-md bg-slate-950 text-slate-100 min-h-screen flex flex-col relative shadow-2xl border-x border-slate-900 pb-20">
+          {/* Active Table Top Bar */}
+          <div className="bg-slate-900/95 backdrop-blur-md border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between shrink-0 z-40 text-xs font-bold text-slate-300">
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Ordering Live
+            </span>
+            <span className="bg-amber-500 text-slate-950 px-2.5 py-0.5 rounded-md text-[10px] uppercase font-black tracking-wider shadow-sm animate-bounce">
+              {tableNo}
+            </span>
+          </div>
+
           {children}
 
           {/* Bottom Navigation */}

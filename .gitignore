@@ -25,3 +25,13 @@ pnpm-debug.log*
 # System files
 .DS_Store
 Thumbs.db
+
+# SSL Certificates & DB Backups
+certs/
+backups/
+
+# Logs and local txt files
+*.log
+*.txt
+*.log*
+*.txt*

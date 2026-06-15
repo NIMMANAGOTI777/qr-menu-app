@@ -3,7 +3,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useApp } from '../layout';
 import { Search, ShoppingBag, ArrowRight, ArrowLeft } from 'lucide-react';
-import Link from 'next/navigation';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 function MenuContent() {

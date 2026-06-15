@@ -40,20 +40,30 @@ function OrdersContent() {
 
     socket.emit('join_order', activeOrder.id);
 
-    socket.on('order_status_updated', (updatedOrder) => {
-      console.log('Realtime order update:', updatedOrder);
-      if (updatedOrder.id === activeOrder.id) {
-        setLiveStatus(updatedOrder.status);
-        
-        // Also sync back to local storage
+    const syncToLocal = (updatedOrder) => {
+      try {
         const stored = localStorage.getItem('qr_orders');
         if (stored) {
           const storedOrders = JSON.parse(stored);
           const updated = storedOrders.map(o => o.id === updatedOrder.id ? { ...o, status: updatedOrder.status } : o);
           localStorage.setItem('qr_orders', JSON.stringify(updated));
         }
+      } catch (e) {}
+    };
+
+    const handleStatusUpdate = (updatedOrder) => {
+      console.log('Realtime order update:', updatedOrder);
+      if (updatedOrder.id === activeOrder.id) {
+        setLiveStatus(updatedOrder.status);
+        syncToLocal(updatedOrder);
       }
-    });
+    };
+
+    socket.on('order_status_updated', handleStatusUpdate);
+    socket.on('ORDER_ACCEPTED', handleStatusUpdate);
+    socket.on('ORDER_PREPARING', handleStatusUpdate);
+    socket.on('ORDER_READY', handleStatusUpdate);
+    socket.on('ORDER_SERVED', handleStatusUpdate);
 
     // Simulated Auto Progress (in case backend isn't running)
     const mockProgressTimer = setInterval(async () => {
@@ -72,15 +82,19 @@ function OrdersContent() {
 
   // Timeline Step calculation
   const statusSteps = [
-    { key: 'Pending', label: 'Order Sent', desc: 'Received by kitchen', icon: ClipboardList, color: 'text-amber-500 bg-amber-500/10' },
-    { key: 'Processing', label: 'Cooking', desc: 'Chef is preparing your meal', icon: Flame, color: 'text-orange-500 bg-orange-500/10' },
-    { key: 'Ready', label: 'Food Ready', desc: 'Waiting for waiter pickup', icon: Gift, color: 'text-sky-500 bg-sky-500/10' },
-    { key: 'Completed', label: 'Served', desc: 'Enjoy your meal!', icon: CheckCircle, color: 'text-emerald-500 bg-emerald-500/10' },
+    { key: 'PENDING', label: 'Order Sent', desc: 'Received by kitchen', icon: ClipboardList, color: 'text-amber-500 bg-amber-500/10' },
+    { key: 'PREPARING', label: 'Cooking', desc: 'Chef is preparing your meal', icon: Flame, color: 'text-orange-500 bg-orange-500/10' },
+    { key: 'READY', label: 'Food Ready', desc: 'Waiting for waiter pickup', icon: Gift, color: 'text-sky-500 bg-sky-500/10' },
+    { key: 'SERVED', label: 'Served', desc: 'Enjoy your meal!', icon: CheckCircle, color: 'text-emerald-500 bg-emerald-500/10' },
   ];
 
   const getStepIndex = (status) => {
-    const idx = statusSteps.findIndex(s => s.key === status);
-    return idx === -1 ? 0 : idx;
+    const upper = String(status).toUpperCase();
+    if (upper === 'PENDING' || upper === 'ACCEPTED') return 0;
+    if (upper === 'PREPARING' || upper === 'PROCESSING') return 1;
+    if (upper === 'READY') return 2;
+    if (upper === 'SERVED' || upper === 'COMPLETED') return 3;
+    return 0;
   };
 
   const currentStepIdx = getStepIndex(liveStatus);

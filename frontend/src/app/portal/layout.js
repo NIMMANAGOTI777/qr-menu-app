@@ -36,6 +36,9 @@ export default function PortalLayout({ children }) {
   useEffect(() => {
     async function loadData() {
       try {
+        // Log in to get authentication token
+        await api.loginPortal();
+
         const list = await api.getAdminRestaurants();
         setRestaurantsList(list);
         
@@ -59,26 +62,60 @@ export default function PortalLayout({ children }) {
     const backendUrl = api.getBackendUrl();
     const socket = io(backendUrl, { transports: ['websocket', 'polling'] });
 
-    socket.emit('join_restaurant', activeRestaurantInfo.id);
+    socket.emit('join_tenant', activeRestaurantInfo.id);
 
     // Listen for new orders placed by customers
-    socket.on('new_order', (newOrder) => {
+    socket.on('ORDER_CREATED', (newOrder) => {
       console.log('Kitchen received new order:', newOrder);
-      if (newOrder.restaurantId === activeRestaurantInfo.id) {
-        setOrders(prev => [newOrder, ...prev]);
-        setNewOrderAlert(true);
-        // Play notification chime
-        try {
-          const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/911/911-84.wav');
-          audio.volume = 0.5;
-          audio.play();
-        } catch(e) {}
-      }
+      const mappedOrder = {
+        id: newOrder.id,
+        orderNumber: newOrder.orderNumber,
+        tableNo: newOrder.table?.tableNumber || `Table ${newOrder.tableId}`,
+        status: newOrder.status,
+        items: newOrder.items.map(it => ({
+          id: it.id,
+          name: it.menuItem?.name || 'Unknown Item',
+          quantity: it.quantity,
+          price: it.price
+        })),
+        subtotal: newOrder.subtotal,
+        tax: newOrder.tax,
+        total: newOrder.total,
+        createdAt: newOrder.createdAt
+      };
+      
+      setOrders(prev => {
+        if (prev.some(o => o.id === mappedOrder.id)) return prev;
+        return [mappedOrder, ...prev];
+      });
+      setNewOrderAlert(true);
+      // Play notification chime
+      try {
+        const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/911/911-84.wav');
+        audio.volume = 0.5;
+        audio.play();
+      } catch(e) {}
     });
 
     // Listen for status changes
     socket.on('order_updated', (updated) => {
-      setOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
+      const mappedOrder = {
+        id: updated.id,
+        orderNumber: updated.orderNumber,
+        tableNo: updated.table?.tableNumber || `Table ${updated.tableId}`,
+        status: updated.status,
+        items: updated.items.map(it => ({
+          id: it.id,
+          name: it.menuItem?.name || 'Unknown Item',
+          quantity: it.quantity,
+          price: it.price
+        })),
+        subtotal: updated.subtotal,
+        tax: updated.tax,
+        total: updated.total,
+        createdAt: updated.createdAt
+      };
+      setOrders(prev => prev.map(o => o.id === mappedOrder.id ? mappedOrder : o));
     });
 
     return () => {
